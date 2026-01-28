@@ -1,0 +1,213 @@
+/********************************************************************************************
+Desc: Loads the data from stage table to ods table incrementally by appending the data
+Called By: Taleo_BQ_SFTP_HiringData_Import (Dag Name)
+Created By: Rajkumar J
+Created Date: 17-03-2025
+Target Table: TaleoOds.TaleoScreeningRequest
+***************************************Change History****************************************
+Date of Change – Initials – Ticket # - Description of change 
+2025-04-30   DATAIQ-12739   Bhaskar.U  Added the AssessmentId in the Join condition and filterd for the Null Records.
+*********************************************************************************************/
+
+config {
+  type: "operations",
+  schema: "TaleoOds",
+  tags: ["Taleo-ScreeningRequest-2690"]
+}
+
+MERGE `TaleoOds.Taleo-ScreeningRequest` AS tgt
+USING 
+(
+SELECT DISTINCT
+2690 as ParentSystemId,
+2691 as SystemId,
+RequisitionID,
+RequisitionTitle,
+CandidateID,
+CandidateFirstname,
+CandidateLastName,
+EmailAddress,
+CASE WHEN CSWLatestDate='' THEN NULL ELSE CAST(SUBSTR(CSWLatestDate,1,19) AS DATETIME) END as CSWLatestDate,
+CASE WHEN CreationDate='' THEN NULL ELSE CAST(SUBSTR(CreationDate,1,19) AS DATETIME) END as CreationDate,
+ExternalReference,
+CASE WHEN InternalReference='' THEN NULL ELSE CAST(InternalReference AS INT64) END as InternalReference,
+IsExpired,
+CASE WHEN LastModifiedDate='' THEN NULL ELSE CAST(SUBSTR(LastModifiedDate,1,19) AS DATETIME) END as LastModifiedDate,
+ProviderStatus,
+CASE WHEN ValidityExpirationDate='' THEN NULL ELSE CAST(SUBSTR(ValidityExpirationDate,1,19) AS DATETIME) END as ValidityExpirationDate,
+AdditionalResult1,
+AdditionalResult2,
+AdditionalResult3,
+AdditionalResult4,
+AdditionalResult5,
+AdditionalResult6,
+HarverBand,
+ComputerProficiency,
+HarverDetails,
+Url,
+LanguageTest,
+LastError,
+Passed,
+HarverProviderStatus,
+HarverScore,
+HarverWebAddress,
+AssessmentId,
+SESSION_USER() as CreateBy,
+CURRENT_TIMESTAMP() as CreateDate,
+'Taleo_BQ_SFTP_HiringData_Import,df-TaleoScreeningRequest' as CreateProcess,
+SESSION_USER() as UpdateBy,
+CURRENT_TIMESTAMP() as UpdateDate,
+'Taleo_BQ_SFTP_HiringData_Import,df-TaleoScreeningRequest' as UpdateProcess,
+false as InactiveInd,
+CAST(NULL as TIMESTAMP) as InactiveDate,
+'' as InactiveReason,
+SESSION_USER() as LoadBy,
+CURRENT_TIMESTAMP() as LoadDate,
+'Taleo_BQ_SFTP_HiringData_Import,df-TaleoScreeningRequest' as LoadProcess
+FROM `TaleoOdsStage.Taleo-ScreeningRequest-2690`
+WHERE AssessmentId is not null
+QUALIFY row_number() OVER (PARTITION BY CandidateID,RequisitionID,AssessmentId ORDER BY LastModifiedDate DESC) =1
+) AS src
+
+ON tgt.CandidateID = src.CandidateID and
+tgt.RequisitionID = src.RequisitionID and
+tgt.AssessmentId = src.AssessmentId and 
+tgt.ParentSystemId = src.ParentSystemId and
+tgt.SystemId = src.SystemId 
+
+WHEN MATCHED THEN UPDATE SET 
+tgt.RequisitionTitle=src.RequisitionTitle,
+tgt.CandidateFirstname=src.CandidateFirstname,
+tgt.CandidateLastName=src.CandidateLastName,
+tgt.EmailAddress=src.EmailAddress,
+tgt.CSWLatestDate=src.CSWLatestDate,
+tgt.CreationDate=src.CreationDate,
+tgt.ExternalReference=src.ExternalReference,
+tgt.InternalReference=src.InternalReference,
+tgt.IsExpired=src.IsExpired,
+tgt.LastModifiedDate=src.LastModifiedDate,
+tgt.ProviderStatus=src.ProviderStatus,
+tgt.ValidityExpirationDate=src.ValidityExpirationDate,
+tgt.AdditionalResult1=src.AdditionalResult1,
+tgt.AdditionalResult2=src.AdditionalResult2,
+tgt.AdditionalResult3=src.AdditionalResult3,
+tgt.AdditionalResult4=src.AdditionalResult4,
+tgt.AdditionalResult5=src.AdditionalResult5,
+tgt.AdditionalResult6=src.AdditionalResult6,
+tgt.HarverBand=src.HarverBand,
+tgt.ComputerProficiency=src.ComputerProficiency,
+tgt.HarverDetails=src.HarverDetails,
+tgt.Url=src.Url,
+tgt.LanguageTest=src.LanguageTest,
+tgt.LastError=src.LastError,
+tgt.Passed=src.Passed,
+tgt.HarverProviderStatus=src.HarverProviderStatus,
+tgt.HarverScore=src.HarverScore,
+tgt.HarverWebAddress=src.HarverWebAddress,
+tgt.UpdateBy=src.UpdateBy,
+tgt.UpdateDate=src.UpdateDate,
+tgt.UpdateProcess=src.UpdateProcess,
+tgt.InactiveInd=src.InactiveInd,
+tgt.InactiveDate=src.InactiveDate,
+tgt.InactiveReason=src.InactiveReason,
+tgt.LoadBy=src.LoadBy,
+tgt.LoadDate=src.LoadDate,
+tgt.LoadProcess=src.LoadProcess
+
+WHEN NOT MATCHED THEN
+INSERT
+(
+ParentSystemId,
+SystemId,
+RequisitionID,
+RequisitionTitle,
+CandidateID,
+CandidateFirstname,
+CandidateLastName,
+EmailAddress,
+CSWLatestDate,
+CreationDate,
+ExternalReference,
+InternalReference,
+IsExpired,
+LastModifiedDate,
+ProviderStatus,
+ValidityExpirationDate,
+AdditionalResult1,
+AdditionalResult2,
+AdditionalResult3,
+AdditionalResult4,
+AdditionalResult5,
+AdditionalResult6,
+HarverBand,
+ComputerProficiency,
+HarverDetails,
+Url,
+LanguageTest,
+LastError,
+Passed,
+HarverProviderStatus,
+HarverScore,
+HarverWebAddress,
+AssessmentId,
+CreateBy,
+CreateDate,
+CreateProcess,
+UpdateBy,
+UpdateDate,
+UpdateProcess,
+InactiveInd,
+InactiveDate,
+InactiveReason,
+LoadBy,
+LoadDate,
+LoadProcess
+)
+VALUES
+(
+src.ParentSystemId,
+src.SystemId,
+RequisitionID,
+RequisitionTitle,
+CandidateID,
+CandidateFirstname,
+CandidateLastName,
+EmailAddress,
+CSWLatestDate,
+CreationDate,
+ExternalReference,
+InternalReference,
+IsExpired,
+LastModifiedDate,
+ProviderStatus,
+ValidityExpirationDate,
+AdditionalResult1,
+AdditionalResult2,
+AdditionalResult3,
+AdditionalResult4,
+AdditionalResult5,
+AdditionalResult6,
+HarverBand,
+ComputerProficiency,
+HarverDetails,
+Url,
+LanguageTest,
+LastError,
+Passed,
+HarverProviderStatus,
+HarverScore,
+HarverWebAddress,
+AssessmentId,
+src.CreateBy,
+src.CreateDate,
+src.CreateProcess,
+src.UpdateBy,
+src.UpdateDate,
+src.UpdateProcess,
+src.InactiveInd,
+src.InactiveDate,
+src.InactiveReason,
+src.LoadBy,
+src.LoadDate,
+src.LoadProcess
+);

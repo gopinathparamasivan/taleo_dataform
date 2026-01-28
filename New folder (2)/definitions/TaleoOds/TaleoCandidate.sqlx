@@ -1,0 +1,113 @@
+config {
+  type: "operations",
+  schema: "TaleoOds",
+  tags: ["Taleo-Candidate-2690"]
+}
+
+----- begin SQL process
+BEGIN
+
+
+BEGIN TRANSACTION;
+
+
+  DELETE FROM `TaleoOds.Taleo-Candidate`
+  WHERE CandidateNumber in 
+  (SELECT Distinct CandidateNumber FROM ${ref("Taleo-Candidate-2690")});
+
+ 
+
+  INSERT INTO `TaleoOds.Taleo-Candidate`
+  (
+  CandidateNumber,   FirstName,  LastName,
+  MiddleInitial,  GenderCode,  CIWResult,  CountryOfBirth,  
+  DateOfBirth,
+  LevelOfEduDescription,  LevelOfEduCode,  LevelOfEduComplete,  Race,  Ethnicity,
+  ReferrersName,  Referred,  EmployeeNumber,   DesiredCompensation,
+  HighSchoolDiplomaOrGED,  CustomerServiceExperienceLevel,  Rehired,  AtLeast18yo,
+  CreationDate,  LastModifiedDate,  InclusiveLastModifiedDate,  CSWLatestDate,
+  ResidenceCountry,  ResidenceState,  ResidenceStateRegion,  MobilePhone,
+  HomePhone,  EmailAddress,  CallSimAdmin,  CallSimResults,  SMSConsent,  Address,  Address2,
+  SocialSecurityNumber,  VacationBooked,  AvailabilityDate,  WorkBoothCertificationCode,  WorkBoothCertification,
+  AtHomeHeadsetTracking,  City,  ZipCode,  Age,  EligibleForRehire,  TaxID,
+  PagIbig,  MaritalStatusGlobalCode,  MaritalStatusCode,  MaritalStatus,
+  BandwidthDescription,  AssessInitUpdateDate,  AssessInitDescription,  AssessInitSRWDescription,  ISAFailedReason,
+  ISAFailedReasonSRW,  EncryptionCompatibility,  OverallUrtScoreDate,  OverallUrtScoreDescription,
+  URTCamUpdateDate,  URTCamDescription,  URTHeadSetUpdateDate,  URTHeadSetDescription,
+  ERTNetworkConnection,  ERTWindowsUpdate,  ERTUSBDriveTest,  OverallRRTScoreDate,  OverallRRTScore,
+  RRTNetworkConnection,  RRTWindowsUpdate,  SecondaryMonitor,  WelcomeEmail,  
+  SysPassEmail,  ReminderEmail, Language,
+  
+  ------ Audit columns
+  ParentSystemID, SystemID,
+  CreateBy, CreateDate, CreateProcess,
+  UpdateBy, UpdateDate, UpdateProcess,
+  LoadBy,LoadDate, LoadProcess, 
+  InactiveInd,  InactiveDate, InactiveReason
+  )
+
+  SELECT DISTINCT CandidateNumber,   FirstName,  LastName,
+  MiddleInitial,  GenderCode,  CIWResult,  CountryOfBirth, 
+  Cast(cast(DateOfBirth as timestamp)  as DateTime) as  DateOfBirth,
+  LevelOfEduDescription,  LevelOfEduCode,  LevelOfEduComplete,  Race,  Ethnicity,
+  ReferrersName,  lower(Referred) as Referred,  EmployeeNumber,   DesiredCompensation,
+  HighSchoolDiplomaOrGED,  CustomerServiceExperienceLevel,  Rehired,  AtLeast18yo,
+  Cast(cast(CreationDate as timestamp)  as DateTime) as CreationDate,  
+  Cast(cast(LastModifiedDate as timestamp)  as DateTime) as  LastModifiedDate,  
+  Cast(cast(InclusiveLastModifiedDate as timestamp)  as DateTime) as InclusiveLastModifiedDate,
+  Cast(cast(CSWLatestDate as timestamp)  as DateTime) as   CSWLatestDate,
+  ResidenceCountry,  ResidenceState,  ResidenceStateRegion,  MobilePhone,
+  HomePhone,  EmailAddress,  CallSimAdmin,  CallSimResults,  SMSConsent,  Address,  Address2,
+  SocialSecurityNumber,  VacationBooked,  
+  Cast(cast(AvailabilityDate as timestamp)  as DateTime) as   AvailabilityDate,  WorkBoothCertificationCode,  WorkBoothCertification,
+  AtHomeHeadsetTracking,  City,  ZipCode,  Age,  EligibleForRehire,  TaxID,
+  PagIbig,  MaritalStatusGlobalCode,  MaritalStatusCode,  MaritalStatus,
+  BandwidthDescription,  
+  Cast(cast(AssessInitUpdateDate as timestamp)  as DateTime) as AssessInitUpdateDate, 
+   AssessInitDescription,  AssessInitSRWDescription,  ISAFailedReason,
+  ISAFailedReasonSRW,  EncryptionCompatibility, 
+  Cast(cast(OverallUrtScoreDate as timestamp)  as DateTime) as OverallUrtScoreDate, 
+  OverallUrtScoreDescription,
+   Cast(cast(URTCamUpdateDate as timestamp)  as DateTime) as URTCamUpdateDate,  
+   URTCamDescription,   
+   Cast(cast(URTHeadSetUpdateDate as timestamp)  as DateTime) as URTHeadSetUpdateDate,  
+   URTHeadSetDescription,
+  ERTNetworkConnection, 
+  ERTWindowsUpdate,  ERTUSBDriveTest,  
+  Cast(cast(OverallRRTScoreDate as timestamp)  as DateTime) as OverallRRTScoreDate,  OverallRRTScore,
+  RRTNetworkConnection,  
+  RRTWindowsUpdate,  SecondaryMonitor,  WelcomeEmail,  
+  SysPassEmail,  ReminderEmail, Language,
+  
+
+  2690 As ParentSystemID, 2691 as SystemID,
+  'TaleoCandidate.sqlx' as CreateBy, 
+  CURRENT_TIMESTAMP() as CreateDate, 
+  'HumanCapital_Taleo_DataIngestion' as CreateProcess,
+  'TaleoCandidate.sqlx' as UpdateBy, 
+  CURRENT_TIMESTAMP() as UpdateDate, 
+  'HumanCapital_Taleo_DataIngestion' as UpdateProcess,
+  'TaleoCandidate.sqlx' as LoadBy, 
+  CURRENT_TIMESTAMP() as LoadDate, 
+  'HumanCapital_Taleo_DataIngestion' as LoadProcess, 
+    False as InactiveInd,  
+  CAST(NUll as TIMESTAMP) as InactiveDate, 
+  '' as InactiveReason
+  FROM ${ref("Taleo-Candidate-2690")}
+  where CandidateNumber is not null 
+  QUALIFY row_number() OVER (PARTITION BY CandidateNumber ORDER BY LastModifiedDate DESC) =1;
+  
+
+  COMMIT TRANSACTION;
+
+
+  ---- Error handling 
+  EXCEPTION WHEN ERROR THEN
+      ROLLBACK TRANSACTION;
+        RAISE USING MESSAGE = CONCAT(
+              'Failed: \n'
+              ,@@error.message, '\n'
+              ,@@error.statement_text, '\n'
+              ,@@error.formatted_stack_trace
+           );
+    END;

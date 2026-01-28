@@ -1,0 +1,145 @@
+config {
+  type: "operations",
+  schema: "TaleoOds",
+  tags: ["Taleo-Offer-2690"]
+}
+
+
+----- local debug variable
+DECLARE debugMsg STRING;
+
+----- begin SQL process
+BEGIN
+
+
+BEGIN TRANSACTION;
+
+----- Set default value for upsert the table
+SET debugMsg = 'upsert into the table';
+
+MERGE INTO `TaleoOds.Taleo-Offer` AS target
+USING(
+SELECT distinct 
+OfferNumber, CandidateNumber, ApplicationNumber,  
+RequisitionNumber,   RequisitionContestNumber,
+  OrganizationCode,  FullorPartTime,   AtHomeUseOnly,   OfferStatus,
+  Sequence,   
+  Cast(cast(TargetStartDate as timestamp)  as DateTime) as TargetStartDate,   
+  Cast(cast(ActualStartDate as timestamp)  as DateTime) as ActualStartDate,   
+  Cast(cast(ApprovedDate as timestamp)  as DateTime) as ApprovedDate,
+  Cast(cast(CaptureDate as timestamp)  as DateTime) as CaptureDate,   
+  Cast(cast(ExtendDate as timestamp)  as DateTime) as ExtendDate,   
+  Cast(cast(ExpirationDate as timestamp)  as DateTime) as ExpirationDate,   
+  Cast(cast(AcceptedDate as timestamp)  as DateTime) as AcceptedDate,   
+  Cast(cast(RefusedDate as timestamp)  as DateTime) as RefusedDate,
+  Tentative,   OfferNotes,   
+  Cast(cast(LastModifiedDate as timestamp)  as DateTime) as LastModifiedDate,
+
+  2690 As ParentSystemID, 2691 as SystemID,
+  'TaleoOffer.sqlx' as CreateBy, 
+  CURRENT_TIMESTAMP() as CreateDate, 
+  'HumanCapital_Taleo_DataIngestion' as CreateProcess,
+  'TaleoOffer.sqlx' as UpdateBy, 
+  CURRENT_TIMESTAMP() as UpdateDate, 
+  'HumanCapital_Taleo_DataIngestion' as UpdateProcess,
+  CURRENT_TIMESTAMP() as LoadDate, 
+  'HumanCapital_Taleo_DataIngestion' as LoadProcess, 
+  'TaleoOffer.sqlx' as LoadBy,
+  False as InactiveInd,  
+  CAST(NUll as TIMESTAMP) as InactiveDate, 
+  '' as InactiveReason
+  FROM ${ref("Taleo-Offer-2690")}
+  WHERE 
+  OfferNumber is not null 
+  QUALIFY row_number() OVER (PARTITION BY OfferNumber ORDER BY LastModifiedDate DESC) =1
+
+) AS source
+ON ifnull(target.OfferNumber,'0') = ifnull(source.OfferNumber,'0') 
+WHEN NOT MATCHED THEN
+INSERT( 
+OfferNumber, CandidateNumber, ApplicationNumber,  
+RequisitionNumber,   RequisitionContestNumber,
+  OrganizationCode,  FullorPartTime,   AtHomeUseOnly,   OfferStatus,
+  Sequence,   TargetStartDate,   ActualStartDate,   ApprovedDate,
+  CaptureDate,   ExtendDate,   ExpirationDate,   AcceptedDate,   RefusedDate,
+  Tentative,   OfferNotes,   LastModifiedDate,
+        ParentSystemID,
+        SystemID,
+        CreateBy,
+        CreateDate,
+        CreateProcess,
+        UpdateBy,
+        UpdateDate,
+        UpdateProcess,
+        LoadBy,
+        LoadDate,
+        LoadProcess,
+        InactiveInd,
+        InactiveDate,
+        InactiveReason
+)
+values( OfferNumber, CandidateNumber, ApplicationNumber,  
+RequisitionNumber,   RequisitionContestNumber,
+  OrganizationCode,  FullorPartTime,   AtHomeUseOnly,   OfferStatus,
+  Sequence,   TargetStartDate,   ActualStartDate,   ApprovedDate,
+  CaptureDate,   ExtendDate,   ExpirationDate,   AcceptedDate,   RefusedDate,
+  Tentative,   OfferNotes,   LastModifiedDate,
+	source.ParentSystemID,
+        source.SystemID,
+        source.CreateBy,
+        source.CreateDate,
+        source.CreateProcess,
+        source.UpdateBy,
+        source.UpdateDate,
+        source.UpdateProcess,
+        source.LoadBy,
+        source.LoadDate,
+        source.LoadProcess,
+        source.InactiveInd,
+        source.InactiveDate,
+        source.InactiveReason
+)
+WHEN  MATCHED THEN 
+UPDATE SET 
+OrganizationCode = source.OrganizationCode,  
+FullorPartTime = source.FullorPartTime,   
+AtHomeUseOnly = source.AtHomeUseOnly,   
+OfferStatus = source.OfferStatus,
+Sequence = source.Sequence,   
+TargetStartDate = source.TargetStartDate,   
+ActualStartDate = source.ActualStartDate,   
+ApprovedDate = source.ApprovedDate,
+CaptureDate = source.CaptureDate,   
+ExtendDate = source.ExtendDate,   
+ExpirationDate = source.ExpirationDate,   
+AcceptedDate = source.AcceptedDate,   
+RefusedDate = source.RefusedDate,
+  Tentative = source.Tentative,   
+  OfferNotes = source.OfferNotes,   
+  LastModifiedDate = source.LastModifiedDate,
+        target.ParentSystemID = source.ParentSystemID,
+        target.SystemID = source.SystemID,
+        target.UpdateBy = source.UpdateBy,
+        target.UpdateDate = source.UpdateDate,
+        target.UpdateProcess = source.UpdateProcess,
+        target.LoadBy = source.LoadBy,
+        target.LoadDate = source.LoadDate,
+        target.LoadProcess = source.LoadProcess,
+        target.InactiveInd = source.InactiveInd,
+        target.InactiveDate = source.InactiveDate,
+        target.InactiveReason = source.InactiveReason;
+
+  ----- committing transaction
+  
+  COMMIT TRANSACTION;
+  ---- Error handling 
+  EXCEPTION WHEN ERROR THEN
+      ROLLBACK TRANSACTION;
+      
+      RAISE USING MESSAGE = CONCAT(
+               IFNULL('Failed while ' || debugMsg || '.\n', '')
+              ,@@error.message, '\n'
+              ,@@error.statement_text, '\n'
+              ,@@error.formatted_stack_trace
+           );
+END;

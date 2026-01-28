@@ -1,0 +1,880 @@
+config {
+  type: "table",
+  dependencies: ["TaleoRequisition"],
+  schema: "Edw",
+  tags: ["Taleo-Requisition-2690"],
+  bigquery : { 
+        clusterBy : ["CandidateWorkflowName"]
+  },
+  description: "Requisition details",
+  assertions: {
+    uniqueKey: ["RequisitionNumber","ApplicationNumber"]
+  }
+}
+with req as (
+	SELECT req.RequisitionNumber,
+		req.ContestNumber,
+		req.TargetStartDate,
+		req.HiringManagerEmployeeId,
+		req.RecruiterEmployeeId,
+		req.RecruiterFirstName,
+		req.RecruiterLastName,
+		req.StateDescription,
+		req.StateNumber,
+		req.HasBeenApproved,
+		req.ApprovalRequestorComment,
+		req.ApprobatorEmployeeId,
+		req.ApprobatorFirstName,
+		req.ApprobatorLastName,
+		req.ApprovalStatusDescription,
+		req.ApprovalStatusNumber,
+		req.ApprovalComment,
+		req.ApprovalCreationDate,
+		req.ApprovalNo,
+		req.ApprovalSequence,
+		req.ApprovalContextCreationDate,
+		req.CompletionLevelCode,
+		req.CompletionLevelDescription,
+		req.CompletionLevelNumber,
+		req.DepartmentCode,
+		req.DepartmentCustomerId,
+		req.DepartmentName,
+		req.SegmentCode,
+		req.SegmentDescription,
+		req.SegmentNumber,
+		req.OrganizationLevel,
+		req.OrganizationName,
+		req.Wave,
+		req.JobFieldCode,
+		req.JobGrade,
+		req.OcMember,
+		req.JobPositionLocationCode,
+		req.PrimaryLocationAbbreviation,
+		req.PrimaryLocationCode,
+		req.PrimaryLocationCustomerId,
+		req.PrimaryLocationName,
+		req.PrimaryLocationNumber,
+		req.NumberOfBackfillOpenings,
+		req.ClientProgramProjectCode,
+		req.ClientProgramProjectDesc,
+		req.JobCategory,
+		req.JobCode as JobId,
+		req.JobLevelDescription as JobLevel_Parent_Description,
+		req.JustificationForPosition,
+		req.IsKeyOpening,
+		req.LineOfBusiness,
+		req.LinkToRequisition,
+		req.ReplacementName,
+		req.RequisitionCurrentStatus,
+		req.RequisitionTemplateJobCode,
+		req.RequisitionJustification,
+		req.RequisitionNotes,
+		req.RequisitionTitle,
+		req.RequisitionType,
+		trim(req.VicePresident) as VicePresident,
+		req.BusinessSegment,
+		req.BusinessSegmentCode,
+		req.ProdFteGoal,
+		req.RequisitionWorkflow,
+		req.NetGoal,
+		req.IsBillable,
+		req.AnticipatedMonthOfHire,
+		req.RequisitionLocationState,
+		req.CandidateWorkflowName,
+		req.BudgetCurrency,
+		cast(req.BudgetedSalary as NUMERIC) BudgetedSalary,
+		req.ParentSystemId,
+    	req.SystemId,
+    	req.JobInformationLastModifiedDate,
+    	req.CreationDate,
+		req.InactiveInd,
+		req.InactiveDate,
+		req.InactiveReason,
+		safe_cast(NoOfOpening as INT64) NoOfOpening,
+		SPLIT(ClientProgramProjectCode, '.')[offset(0)] ClientCode, 
+    	SPLIT(ClientProgramProjectCode, '.')[offset(1)] ProgramCode, 
+	    SPLIT(ClientProgramProjectCode, '.')[offset(2)] ProjectCode, 
+		RIGHT(REPLACE(req.BudgetCurrency,')',''),3) AS BudgetedCurrency,
+	FROM ${ref("Taleo-Requisition")} req where InactiveInd = FALSE
+		qualify row_number() over (partition by RequisitionNumber order by JobInformationLastModifiedDate desc) = 1
+),
+RequisitionHistory AS
+(
+		SELECT distinct 
+		RequisitionNumber,
+			HistoryCreationDate,
+			RequisitionStateDescription  
+		FROM ${ref("Taleo-RequisitionHistory")} where InactiveInd = FALSE
+),
+RequisitionHistoryDate as (
+ SELECT
+	RequisitionNumber,
+	MAX(case when RequisitionStateDescription = 'Approved' then HistoryCreationDate  else null end ) as  RequisitionApprovedDate,
+	MAX(case when RequisitionStateDescription = 'Draft' then HistoryCreationDate else null end ) as  RequisitionDraftDate,
+	MAX(case when RequisitionStateDescription = 'To Be Approved' then HistoryCreationDate else null end ) as  RequisitionToBeApprovedDate,
+	MAX(case when RequisitionStateDescription = 'Filled' then HistoryCreationDate else null end ) as  RequisitionFilledDate,
+	MAX(case when RequisitionStateDescription = 'On Hold' then HistoryCreationDate else null end ) as  RequisitionOnHoldDate
+ FROM RequisitionHistory
+ GROUP BY RequisitionNumber
+),
+Employee as (
+	SELECT EmployeeNumber HiringManagerEmployeeNumber,
+		CONCAT(FirstName||'  '|| LastName) HiringManagerEmployeeName 
+	FROM  ${ref("Employee-PersonAssignment")} Emp
+	WHERE  
+    Emp.SystemPersonType NOT LIKE '%APL%'
+    AND Emp.InactiveInd = FALSE
+    AND Emp.SystemId = 2578
+    AND Emp.EmployeeNumber IS NOT NULL
+    AND UPPER(Emp.UserAssignmentStatusType) NOT LIKE '%TERMINATE%'
+    AND UPPER(Emp.UserAssignmentStatusType) NOT LIKE 'INACTIVE - NO PAYROLL'
+    AND UPPER(Emp.UserAssignmentStatusType) NOT LIKE 'INACTIVE - PAYROLL ELIGIBLE'
+    AND Emp.BusinessGroupId <> "0"
+	AND Emp.CurrentEmployeeFlag = 'Y'
+	qualify row_number() over (partition by Emp.EmployeeNumber ORDER BY Emp.EffectiveEndDate desc) = 1
+),
+Location as (
+  		SELECT LocationNumber, Longitude,Latitude, CountryName,CountryISO3166Alpha3,
+		CASE
+			WHEN CountryISO3166Alpha3 IN ('AUS','CAN','DEU','IRL','NLD','NZL','GBR','USA') THEN "On-Shore"
+      		WHEN CountryISO3166Alpha3 IN ('BEL','BRA','COL','CRI','EGY','IND','PHL','ZAF','THA','ARE','TUR','VEN','CHN','ARG','MKD','HND','MAR','SGP','PRT') THEN "Off-Shore"
+      		WHEN CountryISO3166Alpha3 IN ('BGR','GRC','MEX','POL') THEN "Near-Shore"
+     		ELSE "Not-assigned"  END  AS OnOffCategory,
+		CASE
+    		WHEN CountryISO3166Alpha3 IN ('AUS','CAN','DEU','IRL','NLD','NZL','GBR','USA') THEN "On-Shore"
+     		WHEN CountryISO3166Alpha3 IN ('BEL','BRA','COL','CRI','EGY','IND','PHL','ZAF','THA','ARE','BGR','GRC','MEX','POL','TUR','VEN','CHN','ARG','MKD','HND','MAR','SGP','PRT') THEN "Off-Shore"
+     		ELSE  "Not-assigned"  END OnOffCategoryExternal
+			FROM ${ref("Taleo-Location")} where InactiveInd = FALSE 
+			qualify row_number() over (partition by LocationNumber order by LastModifiedDate Desc ) = 1 
+),
+fpos as (
+        SELECT RequisitionContestNumber,
+                COUNT(*) as HiredCount
+        FROM ${ref("Taleo-Application")}
+        WHERE ApplicationStateNumber = '6' and InactiveInd = FALSE
+        GROUP BY RequisitionContestNumber
+),
+AO_ClientPortfolio AS
+(
+  SELECT 
+    op.AccountOwnershipKey
+   ,op.ClientCode
+   ,op.ClientName
+   ,op.ClientId
+   ,op.ParentClientId
+   ,op.ClientPortfolio
+   ,op.DeliveryLead
+   ,op.DeliveryPrime
+   ,op.BusinessSegment
+   ,op.BusinessVertical
+   ,op.ParentClientCode
+   ,op.ParentClientName
+   ,op.LearningDevelopmentOwner AS LDOwner
+   ,op.MainOwnerFlag
+   ,op.EffectiveEndDate
+   ,op.PortfolioLead
+   ,op.OperationsLead
+   ,op.ClientSuccessLead
+   ,op.DeliveryDirectReport
+   ,op.Level1ClientPortfolio
+   ,op.ClientOwnerRegionId AS ClientOwnerRegionId
+   ,op.ClientOwnerRegionName AS ClientOwnerRegionName
+   ,op.ParentClientKey
+ FROM ${ref("Operations-AccountOwnershipDetails")}   op 
+ WHERE InActiveInd=FALSE  
+  ),
+ClientPortfolio as (
+	SELECT 
+	ClientCode,
+	ParentClientCode,
+	EffectiveStartDate,
+	EffectiveEndDate,
+	PortfolioLead,
+	PortfolioLeadEmail,
+	PortfolioLeadRegion,
+	OperationsLead,
+	BusinessSegment,
+	BusinessVertical,
+	ClientPortfolio,
+	DeliveryDirectReport,
+    DeliveryPrimeEmail,
+    DeliveryPrime,
+	DeliveryLeadRegion,
+    DeliveryPrimeRegion,
+	DeliveryLead,
+    DeliveryLeadEmail,
+    ClientSuccessLead
+	FROM ${ref("Operations-vPortfolioOwnership")}
+	WHERE current_date() between EffectiveStartDate and EffectiveEndDate  
+),
+SupervisorHierarchyHistory AS (
+	SELECT
+		PersonId,
+		EmployeeNumber,
+		EffectiveStart,
+		EffectiveEnd,
+		EC1Name,
+		EC2Name,
+		EC3Name,
+		EC4Name,
+		EC5Name,
+		EC6Name
+	FROM
+		${ref("HC-SupervisorHierarchyHistory")}
+),
+OracleJob as (SELECT JOB_ID as JobId,ATTRIBUTE20 as Job_Code,ATTRIBUTE6 as Job_Level FROM ${ref("OracleEbs-PER_JOBS")} WHERE InactiveInd=FALSE ) ,
+RequisitionJobLevel as 
+(
+	SELECT JobCode JobLevelCode, 
+	 	TargetTimeToFill, 
+	 	cast(Points as FLOAT64) Points
+	from ${ref("TA-vRequisitionJobLevel")} 
+),
+HyperionClientsByBusinessSegment as 
+(	SELECT 
+	BusinessSegmentsLevel2 as ClientBusinessUnit,
+	BusinessSegmentsLevel3 as ClientBusinessSegment,
+	BusinessSegmentParent as ClientLineOfbusiness,
+	Client
+   FROM ${ref("Hyperion-ClientsByBusinessSegment")}
+),
+ FinanceDepartmentHierarchy as 
+(	SELECT Distinct
+	Fdh.BaseDepartment,
+    Fdh.Level3DepartmentDescription as GroupDepartment,
+	Fdh.Level5DepartmentDescription as FunctionDepartment,
+	Fdh.Level7DepartmentDescription as SubFunctionDepartment,
+	Fdh.BaseDepartmentDescription as Department,
+	Efh.FunctionDepartmentNumber,
+  	Efh.DepartmentOwner,
+  	Efh.SubFunctionOwner,
+  	Efh.FunctionOwner
+    FROM ${ref("Finance-DepartmentHierarchy")} Fdh left outer join ${ref("Employee-vFunctionHierarchy")} Efh
+	on Fdh.BaseDepartment=Efh.FunctionDepartmentNumber
+	where Fdh.TopDepartment='Total Departments' and Level2DepartmentDescription = 'Total w/o Restructure & TP' 
+	and Fdh.InactiveInd=FALSE
+),
+GlDailyRates AS (
+  SELECT
+    CONVERSION_TYPE AS ConversionType,
+    FROM_CURRENCY AS FromCurrency,
+    TO_CURRENCY AS ToCurrency,
+    DATE(CONVERSION_DATE) AS ConversionFromDate,
+    CAST(CONVERSION_RATE AS NUMERIC) AS ConversionRate,
+    LAG(DATE(CONVERSION_DATE)) OVER(PARTITION BY FROM_CURRENCY ORDER BY DATE(CONVERSION_DATE) DESC) ConversionToDate
+  FROM
+   ${ref("OracleEbs-GL_DAILY_RATES")}
+  WHERE
+    CONVERSION_TYPE = 'Spot'
+    AND TO_CURRENCY ='USD'
+    AND InactiveInd = FALSE
+),
+region as 
+(
+	SELECT 
+    DISTINCT
+    CountryName as Country,
+    OwnerRegionName AS Region,
+	Country3dIsoCode,
+	OwnerRegionId    AS ClientOwnerRegionId
+	from ${ref("Location-GLLocationExpanded")} 
+	),
+ApplicationState as 
+(
+	SELECT ApplicationStateNumber,
+		Terminal,
+		Description,
+		WorkflowSequence  
+	FROM ${ref("Taleo-ApplicationState")}  where InactiveInd = FALSE qualify row_number() over (partition by ApplicationStateNumber order by UpdateDate desc) = 1  
+), 
+CSWStatus as 
+(
+	select CSWStatusNumber,
+		Name,
+		Description 
+	from ${ref("Taleo-CSWStatus")} where InactiveInd = FALSE qualify row_number() over (partition by CSWStatusNumber order by UpdateDate desc) = 1  
+),
+CSWStep as 
+(
+	select CSWStepNumber,
+		Name,
+		ShortName,
+		Description
+	from ${ref("Taleo-CSWStep")} where InactiveInd = FALSE qualify row_number() over (partition by CSWStepNumber order by UpdateDate desc) = 1  
+),
+Candidate as 
+(
+	select CandidateNumber,
+		FirstName,
+		LastName,
+		GenderCode,
+		DateOfBirth,
+		Race,
+		Ethnicity,
+		ReferrersName,
+		EmployeeNumber
+	from ${ref("Taleo-Candidate")} where InactiveInd = FALSE 
+),
+RecruitmentSource as 
+(
+	select RecruitmentSourceNumber,
+		RecruitmentSourceIdentifier,
+		TableName,
+		Description,
+		RecruitmentSourceTypeDesc 
+	from ${ref("Taleo-RecruitmentSource")} where InactiveInd = FALSE qualify row_number() over (partition by RecruitmentSourceNumber ) = 1
+),
+Appl as (
+	SELECT ast.Description as ApplicationStateDescription,
+		ast.WorkflowSequence ApplicationStateWorkflowSequence , 
+		cswsts.Name CSWStatusName,
+		cswsts.Description CSWStatusDescription,
+		cswstp.Name as CSWStepName,
+		cswstp.ShortName CSWStepShortName, 
+		cswstp.Description CSWStepDescription,
+		can.FirstName,
+		can.LastName,
+		can.GenderCode,
+		can.DateOfBirth,
+		can.Race,
+		can.Ethnicity,
+		can.ReferrersName,
+		can.EmployeeNumber,
+		apl.ApplicationNumber,
+		apl.RequisitionNumber, 
+		apl.ApplicationStateNumber,
+		apl.CandidateNumber,
+		apl.ProfileInformationNumber,
+		apl.RequisitionContestNumber,
+		apl.CreationDate ApplicationCreationDate,
+		apl.IsInternal,
+		apl.CSWLatestDate,
+		apl.CSWStepNumber,
+		apl.CSWStatusNumber,
+		apl.CSWMotiveNumber,
+		apl.RecruitmentSourceNumber,
+		apl.Referred,
+		apl.LastContactDate,
+		apl.NewApplication,
+		src.RecruitmentSourceIdentifier,
+		src.TableName RecruitmentSourceTableName, 
+		src.Description RecruitmentSourceDescription ,
+		src.RecruitmentSourceTypeDesc
+	FROM ${ref("Taleo-Application")} apl  left outer join ApplicationState ast on apl.ApplicationStateNumber = ast.ApplicationStateNumber
+          left outer join Candidate can on apl.CandidateNumber = can.CandidateNumber
+          left outer join CSWStatus cswsts on apl.ApplicationStateNumber = cswsts.CSWStatusNumber
+          left outer join CSWStep cswstp on apl.CSWStepNumber = cswstp.CSWStepNumber  
+          left outer join RecruitmentSource src on apl.RecruitmentSourceNumber = src.RecruitmentSourceNumber        
+	WHERE apl.InactiveInd = FALSE
+-- Granularity is ApplicationNumber 
+),
+offer as (  
+  SELECT * FROM ${ref("Taleo-Offer")} WHERE OfferStatus = 'Accepted' and InactiveInd = FALSE
+  qualify row_number() over (partition by ApplicationNumber order by AcceptedDate desc ) = 1 
+  --Multiple 'Accepted' offer status for single application
+),
+CandidateSensitive as (
+SELECT
+  dai.ATTRIBUTE30 CandidateNumber,
+  dai.FULL_NAME FullName,
+  sen.PersonId,
+  sen.EmployeeNumber,
+  sen.Gender,
+  sen.EthnicOrigin
+FROM
+  ${ref("HC-PersonSensitiveUnnest")} sen
+LEFT OUTER JOIN
+  ${ref("OracleEbs-PER_ALL_PEOPLE_F")} dai
+ON
+  sen.EmployeeNumber = dai.EMPLOYEE_NUMBER
+  AND dai.Attribute30 IS NOT NULL 
+  AND dai.InactiveInd = FALSE 
+  QUALIFY row_number () OVER (PARTITION BY sen.EmployeeNumber ORDER BY sen.EffectiveEndDate DESC, dai.EFFECTIVE_END_DATE DESC ) = 1
+  -- We have multiple candidate for an employee. So picking the latest candidate based on the sen.EffectiveEndDate and dai.EFFECTIVE_END_DATE
+),
+main as (
+	SELECT IFNULL(fpos.HiredCount,0) as HiredCount,
+        (safe_cast(req.NoofOpening as INT64) - IFNULL(fpos.HiredCount,0)) as OpenPosition,
+		job.Job_Level,
+		job.Job_Code,
+		sla.JobLevelCode,
+		sla.TargetTimeToFill,
+		sla.Points,
+		req.ClientCode,
+		cp.ParentClientCode,
+		cp.EffectiveStartDate,
+		cp.EffectiveEndDate,
+		cp.PortfolioLead,
+		cp.PortfolioLeadEmail,
+		cp.PortfolioLeadRegion,
+		cp.OperationsLead,
+		cp.BusinessVertical,
+		cp.ClientPortfolio,
+		cp.DeliveryDirectReport,
+    	cp.DeliveryPrimeEmail,
+    	cp.DeliveryPrime,
+		cp.DeliveryLeadRegion,
+    	cp.DeliveryPrimeRegion,
+		cp.DeliveryLead,
+    	cp.DeliveryLeadEmail,
+    	cp.ClientSuccessLead,
+		eh.EffectiveStart,
+		eh.EffectiveEnd,
+		eh.EC1Name,
+		eh.EC2Name,
+		eh.EC3Name,
+		eh.EC4Name,
+		eh.EC5Name,
+		eh.EC6Name,
+		region.region as RequistionRegion,
+		rhdate.RequisitionApprovedDate,
+		rhdate.RequisitionDraftDate,
+		rhdate.RequisitionToBeApprovedDate,
+		rhdate.RequisitionFilledDate,
+		rhdate.RequisitionOnHoldDate,
+		loc.LocationNumber,
+		loc.Longitude,
+		loc.Latitude,
+		loc.CountryName,
+		loc.OnOffCategory,
+		loc.OnOffCategoryExternal,
+		hm.HiringManagerEmployeeName,
+		req.RequisitionNumber,
+		req.ContestNumber,
+		req.TargetStartDate,
+		req.HiringManagerEmployeeId,
+		req.RecruiterEmployeeId,
+		req.RecruiterFirstName,
+		req.RecruiterLastName,
+		req.StateDescription,
+		req.StateNumber,
+		req.HasBeenApproved,
+		req.ApprovalRequestorComment,
+		req.ApprobatorEmployeeId,
+		req.ApprobatorFirstName,
+		req.ApprobatorLastName,
+		req.ApprovalStatusDescription,
+		req.ApprovalStatusNumber,
+		req.ApprovalComment,
+		req.ApprovalCreationDate,
+		req.ApprovalNo,
+		req.ApprovalSequence,
+		req.ApprovalContextCreationDate,
+		req.CompletionLevelCode,
+		req.CompletionLevelDescription,
+		req.CompletionLevelNumber,
+		req.DepartmentCode,
+		req.DepartmentCustomerId,
+		req.DepartmentName,
+		req.SegmentCode,
+		req.SegmentDescription,
+		req.SegmentNumber,
+		req.OrganizationLevel,
+		req.OrganizationName,
+		req.Wave,
+		req.JobFieldCode,
+		req.JobGrade,
+		req.OcMember,
+		req.JobPositionLocationCode,
+		req.PrimaryLocationAbbreviation,
+		req.PrimaryLocationCode,
+		req.PrimaryLocationCustomerId,
+		req.PrimaryLocationName,
+		req.PrimaryLocationNumber,
+		req.NumberOfBackfillOpenings,
+		req.ClientProgramProjectCode,
+		req.ClientProgramProjectDesc,
+		req.JobCategory,
+		req.JobId,
+		req.JobLevel_Parent_Description,
+		req.JustificationForPosition,
+		req.IsKeyOpening,
+		req.LineOfBusiness,
+		req.LinkToRequisition,
+		req.ReplacementName,
+		req.RequisitionCurrentStatus,
+		req.RequisitionTemplateJobCode,
+		req.RequisitionJustification,
+		req.RequisitionNotes,
+		req.RequisitionTitle,
+		req.RequisitionType,
+		req.VicePresident,
+		req.BusinessSegment,
+		req.BusinessSegmentCode,
+		req.ProdFteGoal,
+		req.RequisitionWorkflow,
+		req.NetGoal,
+		req.IsBillable,
+		req.AnticipatedMonthOfHire,
+		req.RequisitionLocationState,
+		req.CandidateWorkflowName,
+		req.BudgetCurrency,
+		req.BudgetedSalary,
+		req.ParentSystemId,
+    	req.SystemId,
+    	req.JobInformationLastModifiedDate,
+    	req.CreationDate,		
+		req.InactiveInd,
+		req.InactiveDate,
+		req.InactiveReason,
+		req.NoOfOpening,
+		Hbs.ClientBusinessUnit,
+		Hbs.ClientBusinessSegment ,
+		Hbs.ClientLineOfbusiness,
+		req.ProgramCode,
+		req.ProjectCode,
+		AO.AccountOwnershipKey,
+		Fd.GroupDepartment,
+        Fd.FunctionDepartment,
+        Fd.SubFunctionDepartment,
+        Fd.Department,
+		Fd.FunctionOwner,
+  		Fd.DepartmentOwner,
+  		Fd.SubFunctionOwner,
+		CASE 
+			WHEN req.BudgetedCurrency ='USD' THEN (req.BudgetedSalary)
+		ELSE
+			(req.BudgetedSalary*GlD.ConversionRate) END AS BudgetedSalaryUSD,
+		GlD.ConversionRate
+	FROM req left outer join Employee hm on hm.HiringManagerEmployeeNumber = req.HiringManagerEmployeeID
+			left outer join Location loc on loc.LocationNumber = req.PrimaryLocationNumber
+			left outer join RequisitionHistoryDate rhdate on rhdate.RequisitionNumber = req.RequisitionNumber
+			left outer join fpos on fpos.RequisitionContestNumber = req.ContestNumber
+			left outer join OracleJob job on job.JobId = safe_cast(req.JobId as INT64)
+			left outer join RequisitionJobLevel sla on sla.JobLevelCode   = job.Job_Code
+			left outer join ClientPortfolio cp on  LPAD(cp.ClientCode,4,'0') = substr(ClientProgramProjectCode,1,4)
+			left outer join SupervisorHierarchyHistory eh on eh.EmployeeNumber = req.HiringManagerEmployeeID and CAST(req.CreationDate AS DATETIME) between eh.EffectiveStart and eh.EffectiveEnd
+			left outer join region on loc.CountryISO3166Alpha3 = region.Country3dIsoCode 
+			LEFT OUTER JOIN AO_ClientPortfolio AO ON AO.ClientCode=Req.ClientCode AND AO.ClientOwnerRegionId=region.ClientOwnerRegionId
+			left outer join HyperionClientsByBusinessSegment Hbs on Hbs.Client=req.ClientCode
+			left outer join FinanceDepartmentHierarchy Fd on Fd.BaseDepartment=right(req.DepartmentName,3)
+			LEFT OUTER JOIN GlDailyRates GlD ON GlD.FromCurrency = req.BudgetedCurrency AND req.CreationDate >= ConversionFromDate AND req.CreationDate < ConversionToDate
+	--Granularity is RequisitionNumber
+),
+mainall as (
+SELECT 'requisition' RequisitionFlag,
+	main.HiredCount,
+	main.OpenPosition,
+	main.Job_Level,
+	main.Job_Code,
+	main.TargetTimeToFill,
+	main.Points,
+	main.ClientCode,
+	main.ParentClientCode,
+	main.EffectiveStartDate,
+	main.EffectiveEndDate,
+	main.PortfolioLead,
+	main.PortfolioLeadEmail,
+	main.PortfolioLeadRegion,
+	main.OperationsLead,
+	main.BusinessVertical,
+	main.ClientPortfolio,
+	main.DeliveryDirectReport,
+	main.DeliveryPrimeEmail,
+	main.DeliveryPrime,
+	main.DeliveryLeadRegion,
+	main.DeliveryPrimeRegion,
+	main.DeliveryLead,
+	main.DeliveryLeadEmail,
+	main.ClientSuccessLead,
+	main.EffectiveStart,
+	main.EffectiveEnd,
+	main.EC1Name,
+	main.EC2Name,
+	main.EC3Name,
+	main.EC4Name,
+	main.EC5Name,
+	main.EC6Name,
+	main.RequistionRegion,
+	main.RequisitionApprovedDate,
+	main.RequisitionDraftDate,
+	main.RequisitionToBeApprovedDate,
+	main.RequisitionFilledDate,
+	main.RequisitionOnHoldDate,
+	main.LocationNumber,
+	main.Longitude,
+	main.Latitude,
+	main.CountryName,
+	main.OnOffCategory,
+	main.OnOffCategoryExternal,
+	main.HiringManagerEmployeeName,
+	main.RequisitionNumber,
+	main.ContestNumber,
+	main.TargetStartDate,
+	main.HiringManagerEmployeeId,
+	main.RecruiterEmployeeId,
+	main.RecruiterFirstName,
+	main.RecruiterLastName,
+	main.StateDescription,
+	main.StateNumber,
+	main.HasBeenApproved,
+	main.ApprovalRequestorComment,
+	main.ApprobatorEmployeeId,
+	main.ApprobatorFirstName,
+	main.ApprobatorLastName,
+	main.ApprovalStatusDescription,
+	main.ApprovalStatusNumber,
+	main.ApprovalComment,
+	main.ApprovalCreationDate,
+	main.ApprovalNo,
+	main.ApprovalSequence,
+	main.ApprovalContextCreationDate,
+	main.CompletionLevelCode,
+	main.CompletionLevelDescription,
+	main.CompletionLevelNumber,
+	main.DepartmentCode,
+	main.DepartmentCustomerId,
+	main.DepartmentName,
+	main.SegmentCode,
+	main.SegmentDescription,
+	main.SegmentNumber,
+	main.OrganizationLevel,
+	main.OrganizationName,
+	main.Wave,
+	main.JobFieldCode,
+	main.JobGrade,
+	main.OcMember,
+	main.JobPositionLocationCode,
+	main.PrimaryLocationAbbreviation,
+	main.PrimaryLocationCode,
+	main.PrimaryLocationCustomerId,
+	main.PrimaryLocationName,
+	main.PrimaryLocationNumber,
+	main.NumberOfBackfillOpenings,
+	main.ClientProgramProjectCode,
+	main.ClientProgramProjectDesc,
+	main.JobCategory,
+	main.JobId,
+	main.JobLevel_Parent_Description,
+	main.JustificationForPosition,
+	main.IsKeyOpening,
+	main.LineOfBusiness,
+	main.LinkToRequisition,
+	main.ReplacementName,
+	main.RequisitionCurrentStatus,
+	main.RequisitionTemplateJobCode,
+	main.RequisitionJustification,
+	main.RequisitionNotes,
+	main.RequisitionTitle,
+	main.RequisitionType,
+	main.VicePresident,
+	main.BusinessSegment,
+	main.BusinessSegmentCode,
+	main.ProdFteGoal,
+	main.RequisitionWorkflow,
+	main.NetGoal,
+	main.IsBillable,
+	main.AnticipatedMonthOfHire,
+	main.RequisitionLocationState,
+	main.CandidateWorkflowName,
+	main.BudgetCurrency,
+	main.BudgetedSalary,
+	main.BudgetedSalaryUSD,
+	main.ConversionRate,
+	main.NoOfOpening,
+	main.ClientBusinessUnit,
+	main.ClientBusinessSegment,
+	main.GroupDepartment,
+	main.FunctionDepartment,
+    main.SubFunctionDepartment,
+	main.Department,
+	main.FunctionOwner,
+	main.DepartmentOwner,
+	main.SubFunctionOwner,
+	main.ClientLineOfbusiness,
+	'HC-Dataform' LoadBy,
+	CURRENT_TIMESTAMP LoadDate,
+	'TA-Requisition Load' LoadProcess,
+	SESSION_USER() CreateBy,
+	CURRENT_TIMESTAMP CreateDate,
+	'TA-Requisition Load' CreateProcess,
+	SESSION_USER() UpdateBy,
+	CURRENT_TIMESTAMP UpdateDate,
+	'TA-Requisition Load' UpdateProcess,
+	main.ParentSystemId,
+	main.SystemId,
+	main.JobInformationLastModifiedDate,
+	main.CreationDate,
+	main.InactiveInd InactiveInd,
+	main.InactiveDate InactiveDate,
+	main.InactiveReason InactiveReason ,
+	null as ApplicationStateDescription,null ApplicationStateWorkflowSequence , 
+	null CSWStatusName,null CSWStatusDescription,
+	null as CSWStepName,null CSWStepShortName, null CSWStepDescription,
+	null DateOfBirth,
+	null Race,
+	null ReferrersName,null EmployeeNumber,
+	null ApplicationNumber, null ApplicationStateNumber,null CandidateNumber, null ProfileInformationNumber,null RequisitionContestNumber,
+	null ApplicationCreationDate,null IsInternal,null CSWLatestDate,null CSWStepNumber,null CSWStatusNumber,null CSWMotiveNumber,null RecruitmentSourceNumber,null Referred,
+	null LastContactDate,null NewApplication,
+	null RecruitmentSourceIdentifier,null RecruitmentSourceTableName,null RecruitmentSourceDescription ,null RecruitmentSourceTypeDesc ,
+	null JobOfferAcceptedDate,null JobActualStartDate,
+	null GenderCode,
+	null Ethnicity,
+	null CandidateFullName,
+	ProgramCode,
+	ProjectCode,
+	AccountOwnershipKey
+FROM main  --Granularity is RequisitionNumber
+UNION ALL 
+SELECT 'application', 
+	0 HiredCount,
+    0 OpenPosition,
+	main.Job_Level,
+	main.Job_Code,
+	main.TargetTimeToFill,
+	main.Points,
+	main.ClientCode,
+	main.ParentClientCode,
+	main.EffectiveStartDate,
+	main.EffectiveEndDate,
+	main.PortfolioLead,
+	main.PortfolioLeadEmail,
+	main.PortfolioLeadRegion,
+	main.OperationsLead,
+	main.BusinessVertical,
+	main.ClientPortfolio,
+	main.DeliveryDirectReport,
+	main.DeliveryPrimeEmail,
+	main.DeliveryPrime,
+	main.DeliveryLeadRegion,
+	main.DeliveryPrimeRegion,
+	main.DeliveryLead,
+	main.DeliveryLeadEmail,
+	main.ClientSuccessLead,
+	main.EffectiveStart,
+	main.EffectiveEnd,
+	main.EC1Name,
+	main.EC2Name,
+	main.EC3Name,
+	main.EC4Name,
+	main.EC5Name,
+	main.EC6Name,
+	main.RequistionRegion,
+	main.RequisitionApprovedDate,
+	main.RequisitionDraftDate,
+	main.RequisitionToBeApprovedDate,
+	main.RequisitionFilledDate,
+	main.RequisitionOnHoldDate,
+	main.LocationNumber,
+	main.Longitude,
+	main.Latitude,
+	main.CountryName,
+	main.OnOffCategory,
+	main.OnOffCategoryExternal,
+	main.HiringManagerEmployeeName,
+	main.RequisitionNumber,
+	main.ContestNumber,
+	main.TargetStartDate,
+	main.HiringManagerEmployeeId,
+	main.RecruiterEmployeeId,
+	main.RecruiterFirstName,
+	main.RecruiterLastName,
+	main.StateDescription,
+	main.StateNumber,
+	main.HasBeenApproved,
+	main.ApprovalRequestorComment,
+	main.ApprobatorEmployeeId,
+	main.ApprobatorFirstName,
+	main.ApprobatorLastName,
+	main.ApprovalStatusDescription,
+	main.ApprovalStatusNumber,
+	main.ApprovalComment,
+	main.ApprovalCreationDate,
+	main.ApprovalNo,
+	main.ApprovalSequence,
+	main.ApprovalContextCreationDate,
+	main.CompletionLevelCode,
+	main.CompletionLevelDescription,
+	main.CompletionLevelNumber,
+	main.DepartmentCode,
+	main.DepartmentCustomerId,
+	main.DepartmentName,
+	main.SegmentCode,
+	main.SegmentDescription,
+	main.SegmentNumber,
+	main.OrganizationLevel,
+	main.OrganizationName,
+	main.Wave,
+	main.JobFieldCode,
+	main.JobGrade,
+	main.OcMember,
+	main.JobPositionLocationCode,
+	main.PrimaryLocationAbbreviation,
+	main.PrimaryLocationCode,
+	main.PrimaryLocationCustomerId,
+	main.PrimaryLocationName,
+	main.PrimaryLocationNumber,
+	'0' NumberOfBackfillOpenings,
+	main.ClientProgramProjectCode,
+	main.ClientProgramProjectDesc,
+	main.JobCategory,
+	main.JobId,
+	main.JobLevel_Parent_Description,
+	main.JustificationForPosition,
+	main.IsKeyOpening,
+	main.LineOfBusiness,
+	main.LinkToRequisition,
+	main.ReplacementName,
+	main.RequisitionCurrentStatus,
+	main.RequisitionTemplateJobCode,
+	main.RequisitionJustification,
+	main.RequisitionNotes,
+	main.RequisitionTitle,
+	main.RequisitionType,
+	main.VicePresident,
+	main.BusinessSegment,
+	main.BusinessSegmentCode,
+	'0' ProdFteGoal,
+	main.RequisitionWorkflow,
+	'0' NetGoal,
+	main.IsBillable,
+	main.AnticipatedMonthOfHire,
+	main.RequisitionLocationState,
+	main.CandidateWorkflowName,
+	main.BudgetCurrency,
+	0 BudgetedSalary,
+	0 BudgetedSalaryUSD,
+	main.ConversionRate,
+	0 NoOfOpening,
+	main.ClientBusinessUnit,
+	main.ClientBusinessSegment,
+	main.GroupDepartment,
+	main.FunctionDepartment,
+    main.SubFunctionDepartment,
+	main.Department,
+	main.FunctionOwner,
+	main.DepartmentOwner,
+	main.SubFunctionOwner,
+	main.ClientLineOfbusiness,
+	'HC-Dataform' LoadBy,
+	CURRENT_TIMESTAMP LoadDate,
+	'TA-Requisition Load' LoadProcess,
+	SESSION_USER() CreateBy,
+	CURRENT_TIMESTAMP CreateDate,
+	'TA-Requisition Load' CreateProcess,
+	SESSION_USER() UpdateBy,
+	CURRENT_TIMESTAMP UpdateDate,
+	'TA-Requisition Load' UpdateProcess,
+	main.ParentSystemId,
+	main.SystemId,
+	main.JobInformationLastModifiedDate,
+	main.CreationDate,
+	main.InactiveInd InactiveInd,
+	main.InactiveDate InactiveDate,
+	main.InactiveReason InactiveReason, 
+	appl.*EXCEPT(GenderCode,Ethnicity,FirstName,LastName,RequisitionNumber) ,
+	offer.AcceptedDate JobOfferAcceptedDate,
+	offer.ActualStartDate JobActualStartDate,
+	COALESCE(appl.GenderCode,di.Gender) GenderCode,
+	COALESCE(appl.Ethnicity,di.EthnicOrigin) Ethnicity,
+	COALESCE(CONCAT (appl.LastName ||"," ||appl.FirstName),di.FullName) as CandidateFullName,
+	ProgramCode,
+	ProjectCode,
+	main.AccountOwnershipKey
+FROM Appl appl  left outer join main on appl.RequisitionNumber = main.RequisitionNumber
+           left outer join offer on offer.ApplicationNumber = appl.ApplicationNumber 
+           left outer join CandidateSensitive di on appl.EmployeeNumber = di.EmployeeNumber
+----Granularity is ApplicationNumber
+)
+SELECT * from mainall

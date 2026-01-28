@@ -1,0 +1,138 @@
+config {
+  type: "operations",
+  schema: "TaleoOds",
+  tags: ["Taleo-Application-2690"]
+}
+
+DECLARE debugMsg STRING;
+
+----- begin SQL process
+BEGIN
+----- local debug variable
+
+BEGIN TRANSACTION;
+  ----- Set default value for deleting the table
+  SET debugMsg = 'Upsert data into the table';
+
+
+  ----- Update the Data if it is already Existing in Ods
+MERGE INTO `TaleoOds.Taleo-Application` AS target
+  USING(
+  SELECT DISTINCT ApplicationNumber, 
+      ApplicationStateNumber, 
+      CandidateNumber,
+      ProfileInformationNumber, 
+RequisitionNumber, 
+RequisitionContestNumber,
+  DATETIME(left(CreationDate,19)) as CreationDate, 
+  cast(IsInternal as bool) as IsInternal, 
+  cast(ResumeValidated as bool) as ResumeValidated,
+  cast(StudyValidated as bool) as StudyValidated, 
+  cast(ExperienceValidated as bool) as ExperienceValidated,
+  DATETIME(left(CSWLatestDate,19)) as CSWLatestDate, 
+  cast(CSWStepNumber as string) as CSWStepNumber, 
+  cast(CSWStatusNumber as string) as CSWStatusNumber, 
+  cast(RecruitmentSourceNumber as string) as RecruitmentSourceNumber, 
+  DATETIME(left(LastContactDate,19)) as LastContactDate, 
+  cast(NewApplication as bool) as NewApplication, 
+   DATETIME(left(LastModifiedDate,19)) as LastModifiedDate, 
+  '' as CSWMotiveNumber,
+  cast(NULL as bool) as Referred, 
+
+  
+  2690 As ParentSystemID, 2691 as SystemID,
+  'TaleoApplication.sqlx' as CreateBy, 
+  CURRENT_TIMESTAMP() as CreateDate, 
+  'HumanCapital_Taleo_DataIngestion' as CreateProcess,
+  'TaleoApplication.sqlx' as UpdateBy, 
+  CURRENT_TIMESTAMP() as UpdateDate, 
+  'HumanCapital_Taleo_DataIngestion' as UpdateProcess,
+  CURRENT_TIMESTAMP() as LoadDate, 
+  'HumanCapital_Taleo_DataIngestion' as LoadProcess, 
+  'TaleoApplication.sqlx' as LoadBy,
+  False as InactiveInd,  
+  CAST(NUll as TIMESTAMP) as InactiveDate, 
+  '' as InactiveReason
+  FROM ${ref("Taleo-Application-2690")}
+  where ApplicationNumber is not null
+  QUALIFY row_number() OVER (PARTITION BY ApplicationNumber ORDER BY LastModifiedDate DESC) =1
+
+) AS source
+ON target.ApplicationNumber=source.ApplicationNumber
+
+WHEN NOT MATCHED THEN
+INSERT( 
+  ApplicationNumber, ApplicationStateNumber, CandidateNumber,
+  ProfileInformationNumber, RequisitionNumber, RequisitionContestNumber,
+  CreationDate, IsInternal, ResumeValidated, StudyValidated, ExperienceValidated,
+  CSWLatestDate, CSWStepNumber, CSWStatusNumber, CSWMotiveNumber,
+  RecruitmentSourceNumber, Referred, LastContactDate, NewApplication, 
+  LastModifiedDate,
+  
+  ------ Audit columns
+  ParentSystemID, SystemID,
+  CreateBy, CreateDate, CreateProcess,
+  UpdateBy, UpdateDate, UpdateProcess,
+  LoadBy, LoadDate, LoadProcess, 
+  InactiveInd,  InactiveDate, InactiveReason
+)
+values
+( 
+  ApplicationNumber, ApplicationStateNumber, CandidateNumber,
+  ProfileInformationNumber, RequisitionNumber, RequisitionContestNumber,
+  CreationDate, IsInternal, ResumeValidated, StudyValidated, ExperienceValidated,
+  CSWLatestDate, CSWStepNumber, CSWStatusNumber, CSWMotiveNumber,
+  RecruitmentSourceNumber, Referred, LastContactDate, NewApplication, 
+  LastModifiedDate,
+  
+  ------ Audit columns
+  ParentSystemID, SystemID,
+  CreateBy, CreateDate, CreateProcess,
+  UpdateBy, UpdateDate, UpdateProcess,
+  LoadBy, LoadDate, LoadProcess, 
+  InactiveInd,  InactiveDate, InactiveReason
+)
+WHEN  MATCHED THEN 
+UPDATE 
+    SET 
+    target.CreationDate= source.CreationDate, 
+    IsInternal= source.IsInternal, 
+    ResumeValidated= source.ResumeValidated, 
+    StudyValidated= source.StudyValidated, 
+    ExperienceValidated= source.ExperienceValidated,
+    CSWLatestDate= source.CSWLatestDate, 
+    CSWStepNumber= source.CSWStepNumber, 
+    CSWStatusNumber= source.CSWStatusNumber, 
+    CSWMotiveNumber= source.CSWMotiveNumber,
+    RecruitmentSourceNumber= source.RecruitmentSourceNumber, 
+    Referred= source.Referred, 
+    LastContactDate= source.LastContactDate, 
+    NewApplication= source.NewApplication, 
+    LastModifiedDate= source.LastModifiedDate,
+    target.ParentSystemID = source.ParentSystemID,
+    target.SystemID = source.SystemID,
+    target.UpdateBy = source.UpdateBy,
+    target.UpdateDate = source.UpdateDate,
+    target.UpdateProcess = source.UpdateProcess,
+    target.LoadBy = source.LoadBy,
+    target.LoadDate = source.LoadDate,
+    target.LoadProcess = source.LoadProcess,
+    target.InactiveInd = source.InactiveInd,
+    target.InactiveDate = source.InactiveDate,
+    target.InactiveReason = source.InactiveReason;
+
+  ----- set committing message
+  SET debugMsg = 'Committing';
+  COMMIT TRANSACTION;
+
+
+  ---- Error handling 
+  EXCEPTION WHEN ERROR THEN
+      ROLLBACK TRANSACTION;
+        RAISE USING MESSAGE = CONCAT(
+              IFNULL('Failed while ' || debugMsg || '.\n', '')
+              ,@@error.message, '\n'
+              ,@@error.statement_text, '\n'
+              ,@@error.formatted_stack_trace
+           );
+    END;

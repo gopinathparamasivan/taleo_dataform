@@ -1,0 +1,27 @@
+config {
+  type: "view",
+  schema: "EdwBI",
+  dependencies: ["TA-RequisitionJobLevel"],
+  tags: ["Taleo-RequisitionJobLevelStage"],
+  assertions:{
+    uniqueKey: ["JobCode"]
+  }
+}
+
+SELECT 
+    ParentSystemID,
+    SystemID,
+    JobCode,
+    Points,
+    TargetTimeToFill,
+    CreateBy,
+    CreateDate,
+    CreateProcess,
+    UpdateBy,
+    UpdateDate,
+    UpdateProcess,
+    LoadDate,
+    LoadProcess,
+    LoadBy
+  FROM  ${ref("TA-RequisitionJobLevel")}
+  WHERE InactiveInd=FALSE

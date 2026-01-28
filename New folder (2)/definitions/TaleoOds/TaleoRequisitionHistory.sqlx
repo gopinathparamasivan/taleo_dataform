@@ -1,0 +1,135 @@
+config {
+  type: "operations",
+  schema: "TaleoOds",
+  tags: ["Taleo-RequisitionHistory-2690"]
+}
+
+----- local debug variable
+DECLARE debugMsg STRING;
+----- begin SQL process
+BEGIN
+
+
+BEGIN TRANSACTION;
+----- Set default value for deleting the table
+SET debugMsg = 'Upserting into the table';
+
+MERGE INTO `TaleoOds.Taleo-RequisitionHistory` AS target
+USING(
+SELECT Distinct 
+RequisitionNumber,   
+ContestNumber,   
+Cast(cast(HistoryCreationDate as timestamp)  as DateTime) as HistoryCreationDate,
+Cast(cast(HistoryEndDate as timestamp)  as DateTime) as HistoryEndDate,   
+RequisitionStateNumber, 
+RequisitionStateDescription,
+RequisitionParentStateNumber,
+RequisitionParentStateDescr,  
+Cast(cast(LastModifiedDate as timestamp)  as DateTime) as LastModifiedDate,
+  2690 As ParentSystemID, 2691 as SystemID,
+  'TaleoRequisitionHistory.sqlx' as CreateBy, 
+  CURRENT_TIMESTAMP() as CreateDate, 
+  'HumanCapital_Taleo_DataIngestion' as CreateProcess,
+  'TaleoRequisitionHistory.sqlx' as UpdateBy, 
+  CURRENT_TIMESTAMP() as UpdateDate, 
+  'HumanCapital_Taleo_DataIngestion' as UpdateProcess,
+  'TaleoRequisitionHistory.sqlx' as LoadBy, 
+  CURRENT_TIMESTAMP() as LoadDate, 
+  'HumanCapital_Taleo_DataIngestion' as LoadProcess, 
+  --'TaleoRequisitionHistory.sqlx' as LoadBy,
+  False as InactiveInd,  
+  CAST(NUll as TIMESTAMP) as InactiveDate, 
+  '' as InactiveReason
+  FROM ${ref("Taleo-RequisitionHistory-2690")} 
+  where RequisitionNumber is not null
+ QUALIFY row_number() OVER (PARTITION BY RequisitionNumber,HistoryCreationDate ORDER BY LastModifiedDate DESC) =1
+) AS source
+ON ifnull(target.RequisitionNumber,'0') = ifnull(source.RequisitionNumber,'0') AND
+target.HistoryCreationDate = source.HistoryCreationDate
+WHEN NOT MATCHED THEN
+INSERT( 
+RequisitionNumber,   
+  ContestNumber,
+  HistoryCreationDate,
+  HistoryEndDate,   
+  RequisitionStateNumber,   
+  RequisitionStateDescription,
+  RequisitionParentStateNumber,   
+  RequisitionParentStateDescr,   
+  LastModifiedDate, 
+  ParentSystemID, 
+  SystemID,
+  CreateBy, 
+  CreateDate, 
+  CreateProcess,
+  UpdateBy, 
+  UpdateDate, 
+  UpdateProcess,
+  LoadBy, 
+  LoadDate, 
+  LoadProcess, 
+  InactiveInd,  
+  InactiveDate, 
+  InactiveReason
+)
+values( RequisitionNumber,   
+  ContestNumber,
+  HistoryCreationDate,
+  HistoryEndDate,   
+  RequisitionStateNumber,   
+  RequisitionStateDescription,
+  RequisitionParentStateNumber,   
+  RequisitionParentStateDescr,   
+  LastModifiedDate, 
+	source.ParentSystemID,
+  source.SystemID,
+  source.CreateBy,
+  source.CreateDate,
+  source.CreateProcess,
+  source.UpdateBy,
+  source.UpdateDate,
+  source.UpdateProcess,
+  source.LoadBy,
+  source.LoadDate,
+  source.LoadProcess,
+  source.InactiveInd,
+  source.InactiveDate,
+  source.InactiveReason
+)
+WHEN  MATCHED THEN 
+UPDATE SET 
+  RequisitionNumber=source.RequisitionNumber,   
+  ContestNumber=source.ContestNumber,
+  HistoryCreationDate=source.HistoryCreationDate,
+  HistoryEndDate=source.HistoryEndDate,   
+  RequisitionStateNumber=source.RequisitionStateNumber,   
+  RequisitionStateDescription=source.RequisitionStateDescription,
+  RequisitionParentStateNumber=source.RequisitionParentStateNumber,   
+  RequisitionParentStateDescr=source.RequisitionParentStateDescr,  
+  LastModifiedDate=source.LastModifiedDate,
+  target.ParentSystemID = source.ParentSystemID,
+  target.SystemID = source.SystemID,
+  target.UpdateBy = source.UpdateBy,
+  target.UpdateDate = source.UpdateDate,
+  target.UpdateProcess = source.UpdateProcess,
+  target.LoadBy = source.LoadBy,
+  target.LoadDate = source.LoadDate,
+  target.LoadProcess = source.LoadProcess,
+  target.InactiveInd = source.InactiveInd,
+  target.InactiveDate = source.InactiveDate,
+  target.InactiveReason = source.InactiveReason;
+
+
+  ----- set committing message
+  SET debugMsg = 'Committing';
+  COMMIT TRANSACTION;
+  ---- Error handling 
+  EXCEPTION WHEN ERROR THEN
+      ROLLBACK TRANSACTION;
+        RAISE USING MESSAGE = CONCAT(
+               IFNULL('Failed while ' || debugMsg || '.\n', '')
+              ,@@error.message, '\n'
+              ,@@error.statement_text, '\n'
+              ,@@error.formatted_stack_trace
+           );
+END;

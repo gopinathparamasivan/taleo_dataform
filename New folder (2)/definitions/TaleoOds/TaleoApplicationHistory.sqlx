@@ -1,0 +1,165 @@
+config {
+  type: "operations",
+  schema: "TaleoOds",
+  tags: ["Taleo-ApplicationHistory-2690"]
+}
+
+DECLARE debugMsg STRING;
+
+----- begin SQL process
+BEGIN
+----- local debug variable
+
+BEGIN TRANSACTION;
+  ----- Set default value for deleting the table
+  SET debugMsg = 'Upsert data into the table';
+
+
+  ----- Update the Data if it is already Existing in Ods
+MERGE INTO `TaleoOds.Taleo-ApplicationHistory` AS target
+  USING(
+  SELECT DISTINCT ApplicationNumber,  
+  CandidateNumber,   
+  EventNumber,   
+  ApplicationStateNumber,
+  CSWStepNumber,  
+  CSWStatusNumber,  
+  CSWMotiveNumber,  
+  CSWWorkflowNumber,  
+  CAST(CAST(CreationDate as timestamp) AS DATETIME) CreationDate,
+  CommentText,  
+  Detail,  
+  Description,  
+  ProfileLocale,
+  ProfileInformationNumber,
+  DATETIME(left(LastModifiedDate,19)) as LastModifiedDate,
+  2690 As ParentSystemID, 
+  2691 as SystemID,
+  'TaleoApplicationHistory.sqlx' as CreateBy, 
+  CURRENT_TIMESTAMP() as CreateDate, 
+  'HumanCapital_Taleo_DataIngestion' as CreateProcess,
+  'TaleoApplicationHistory.sqlx' as UpdateBy, 
+  CURRENT_TIMESTAMP() as UpdateDate, 
+  'HumanCapital_Taleo_DataIngestion' as UpdateProcess,
+  'TaleoApplicationHistory.sqlx' as LoadBy,
+  CURRENT_TIMESTAMP() as LoadDate, 
+  'HumanCapital_Taleo_DataIngestion' as LoadProcess, 
+  False as InactiveInd,  
+  CAST(NUll as TIMESTAMP) as InactiveDate, 
+  '' as InactiveReason
+  FROM ${ref("Taleo-ApplicationHistory-2690")}
+  where ApplicationNumber is not null
+  QUALIFY row_number() OVER (PARTITION BY ApplicationNumber,CreationDate ORDER BY LastModifiedDate DESC) =1
+
+) AS source
+ON target.ApplicationNumber=source.ApplicationNumber AND
+target.CreationDate=cast(source.CreationDate as DATETIME) 
+WHEN NOT MATCHED THEN
+INSERT( 
+ApplicationNumber,  
+  CandidateNumber,   
+  EventNumber,   
+  ApplicationStateNumber,
+  CSWStepNumber,  
+  CSWStatusNumber,  
+  CSWMotiveNumber,  
+  CSWWorkflowNumber,  
+  CreationDate,
+  CommentText,  
+  Detail,  
+  Description,  
+  ProfileLocale,
+  ProfileInformationNumber,  
+  LastModifiedDate,
+  ParentSystemID, 
+  SystemID,
+  CreateBy, 
+  CreateDate, 
+  CreateProcess,
+  UpdateBy, 
+  UpdateDate, 
+  UpdateProcess,
+  LoadBy,
+  LoadDate, 
+  LoadProcess, 
+  InactiveInd,  
+  InactiveDate, 
+  InactiveReason
+)
+values
+( 
+ApplicationNumber,  
+  CandidateNumber,   
+  EventNumber,   
+  ApplicationStateNumber,
+  CSWStepNumber,  
+  CSWStatusNumber,  
+  CSWMotiveNumber,  
+  CSWWorkflowNumber,  
+  CreationDate,
+  CommentText,  
+  Detail,  
+  Description,  
+  ProfileLocale,
+  ProfileInformationNumber,  
+  LastModifiedDate,
+  source.ParentSystemID,
+  source.SystemID,
+  source.CreateBy,
+  source.CreateDate,
+  source.CreateProcess,
+  source.UpdateBy,
+  source.UpdateDate,
+  source.UpdateProcess,
+  source.LoadBy,
+  source.LoadDate,
+  source.LoadProcess,
+  source.InactiveInd,
+  source.InactiveDate,
+  source.InactiveReason
+)
+WHEN  MATCHED THEN 
+UPDATE 
+    SET 
+    ApplicationNumber=source.ApplicationNumber,  
+    CandidateNumber=source.CandidateNumber,   
+    EventNumber=source.EventNumber,   
+    ApplicationStateNumber=source.ApplicationStateNumber,
+    CSWStepNumber=source.CSWStepNumber,  
+    CSWStatusNumber=source.CSWStatusNumber,  
+    CSWMotiveNumber=source.CSWMotiveNumber,  
+    CSWWorkflowNumber=source.CSWWorkflowNumber,  
+    CreationDate=source.CreationDate,
+    CommentText=source.CommentText,  
+    Detail=source.Detail,  
+    Description=source.Description,  
+    ProfileLocale=source.ProfileLocale,
+    ProfileInformationNumber=source.ProfileInformationNumber,  
+    LastModifiedDate= source.LastModifiedDate,
+    target.ParentSystemID = source.ParentSystemID,
+    target.SystemID = source.SystemID,
+    target.UpdateBy = source.UpdateBy,
+    target.UpdateDate = source.UpdateDate,
+    target.UpdateProcess = source.UpdateProcess,
+    target.LoadBy = source.LoadBy,
+    target.LoadDate = source.LoadDate,
+    target.LoadProcess = source.LoadProcess,
+    target.InactiveInd = source.InactiveInd,
+    target.InactiveDate = source.InactiveDate,
+    target.InactiveReason = source.InactiveReason;
+
+  ----- set committing message
+  SET debugMsg = 'Committing';
+  COMMIT TRANSACTION;
+
+
+  ---- Error handling 
+  EXCEPTION WHEN ERROR THEN
+      ROLLBACK TRANSACTION;
+        RAISE USING MESSAGE = CONCAT(
+              IFNULL('Failed while ' || debugMsg || '.\n', '')
+              ,@@error.message, '\n'
+              ,@@error.statement_text, '\n'
+              ,@@error.formatted_stack_trace
+           );
+    END;

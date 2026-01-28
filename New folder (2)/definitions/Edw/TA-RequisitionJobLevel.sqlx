@@ -1,0 +1,72 @@
+config {
+  type: "operations",
+  hasOutput: true,
+  schema: "Edw",
+  dependencies: ["Taleo-RequisitionJobLevel"],
+  tags: ["Taleo-RequisitionJobLevelStage"]
+}
+
+----- local debug variable
+DECLARE debugMsg STRING;
+
+----- begin SQL process
+BEGIN
+
+BEGIN TRANSACTION;
+  ----- Set default value for deleting the table
+  SET debugMsg = 'Insert into the table';
+
+TRUNCATE TABLE `Edw.TA-RequisitionJobLevel`;
+
+INSERT INTO `Edw.TA-RequisitionJobLevel`
+   ( ParentSystemID,
+    SystemID,
+    JobCode,
+    Points,
+    TargetTimeToFill,
+    CreateBy,
+    CreateDate,
+    CreateProcess,
+    UpdateBy,
+    UpdateDate,
+    UpdateProcess,
+    LoadDate,
+    LoadProcess,
+    LoadBy,
+    InactiveInd,
+    InactiveDate,
+    InactiveReason)
+SELECT
+    ParentSystemID,
+    SystemID,
+    JobCode,
+    Points,
+    TargetTimeToFill,
+    CreateBy,
+    CreateDate,
+    CreateProcess,
+    UpdateBy,
+    UpdateDate,
+    UpdateProcess,
+    LoadDate,
+    LoadProcess,
+    LoadBy,
+    InactiveInd,
+    InactiveDate,
+    InactiveReason
+  FROM  ${ref("Taleo-RequisitionJobLevel")}
+  WHERE InactiveInd=FALSE;
+
+   ----- set committing message
+  SET debugMsg = 'Committing';
+  COMMIT TRANSACTION;
+  ---- Error handling 
+  EXCEPTION WHEN ERROR THEN
+      ROLLBACK TRANSACTION;
+        RAISE USING MESSAGE = CONCAT(
+               IFNULL('Failed while ' || debugMsg || '.\n', '')
+              ,@@error.message, '\n'
+              ,@@error.statement_text, '\n'
+              ,@@error.formatted_stack_trace
+           );
+    END;
